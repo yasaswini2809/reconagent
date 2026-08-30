@@ -1,0 +1,54 @@
+{
+  "candidate_missing_bank_payments": [
+    {
+      "payment_id": "pay_420010",
+      "order_id": "order_420010",
+      "settlement_id": "setl_4200010",
+      "gross_amount": 20215.78,
+      "settled_amount": 19738.68,
+      "settlement_date": "2026-08-22",
+      "status": "settled"
+    },
+    {
+      "payment_id": "pay_420041",
+      "order_id": "order_420041",
+      "settlement_id": "setl_4200044",
+      "gross_amount": 11395.86,
+      "settled_amount": 11126.91,
+      "settlement_date": "2026-08-18",
+      "status": "settled"
+    },
+    {
+      "payment_id": "pay_420045",
+      "order_id": "order_420045",
+      "settlement_id": "setl_4200048",
+      "gross_amount": 6101.51,
+      "settled_amount": 5957.51,
+      "settlement_date": "2026-08-06",
+      "status": "settled"
+    },
+    {
+      "payment_id": "pay_420061",
+      "order_id": "order_420061",
+      "settlement_id": "setl_4200099",
+      "gross_amount": 20180.30,
+      "settled_amount": 19715.40,
+      "settlement_date": "2026-08-24",
+      "status": "settled"
+    }
+  ],
+  "orphan_bank_transactions": [
+    {
+      "bank_txn_id": "bnk_scenario_004",
+      "credited_amount": 19741.20,
+      "credit_date": "2026-08-25",
+      "narration": "NEFT CR/RZP-SETL...0010"
+    },
+    {
+      "bank_txn_id": "bnk_420027x",
+      "credited_amount": 13919.00,
+      "credit_date": "2026-08-19",
+      "narration": "NEFT CR/UNKNOWN REF"
+    }
+  ]
+}
