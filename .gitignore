@@ -3,3 +3,6 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+# Generated audit logs
+data/audit/
+data/test_audit/
