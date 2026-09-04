@@ -232,16 +232,44 @@ def call_llm(system_prompt, user_prompt):
 
     from google import genai
     from google.genai import types
+    from google.genai import errors as genai_errors
+    import time
 
     client = genai.Client(api_key=api_key)
-    response = client.models.generate_content(
-        model=GEMINI_MODEL,
-        contents=user_prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            temperature=0,
-        ),
-    )
+
+    # Retry ONLY on transient server-side unavailability (503) -- Google's
+    # own error message confirms this is temporary demand overload, not a
+    # configuration or code problem. Any other error (bad key, malformed
+    # request, etc.) fails immediately, honestly, no masking.
+    MAX_ATTEMPTS = 3
+    BACKOFF_SECONDS = [2, 4, 8]
+
+    response = None
+    last_error = None
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_prompt,
+                    temperature=0,
+                ),
+            )
+            break
+        except genai_errors.ServerError as e:
+            last_error = e
+            if attempt < MAX_ATTEMPTS - 1:
+                wait = BACKOFF_SECONDS[attempt]
+                print(f"  [call_llm] Gemini server error ({e}), retrying in {wait}s "
+                      f"(attempt {attempt + 1}/{MAX_ATTEMPTS})...")
+                time.sleep(wait)
+            else:
+                raise RuntimeError(
+                    f"Gemini API returned a server error after {MAX_ATTEMPTS} attempts: {e}. "
+                    f"This is a transient upstream issue (high demand), not a code or "
+                    f"configuration problem. Try again later."
+                ) from e
 
     # Extract usage_metadata defensively -- current official Gemini docs
     # confirm these field names (prompt_token_count, candidates_token_count,

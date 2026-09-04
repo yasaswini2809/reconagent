@@ -6,3 +6,4 @@ venv/
 # Generated audit logs
 data/audit/
 data/test_audit/
+results/

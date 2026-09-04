@@ -466,16 +466,30 @@ def run_governance(reconciliation_results, triage_results=None):
         classified = classify_triage_result(triage_result)
         triage_classifications.append(classified)
         
-        # Update the review queue entry for this orphan
-        if classified["requires_human_review"]:
-            review_queue.add_case(
-                case_id=classified["bank_txn_id"],
-                case_type="LLM_TRIAGE",
-                exception_type="ORPHAN_BANK_CREDIT",
-                recommendation=classified["classification"]["recommendation"],
-                confidence=classified["classification"]["confidence"],
-                reason=classified.get("reason_for_review", "")
-            )
+        # Always (re)write the queue entry for this case with the LLM's
+        # actual finding. Every triage outcome -- whether routed to the
+        # "standard" pending-review bucket or the "escalated" human-review
+        # bucket -- still requires a human to see it before any accounting
+        # action. Previously this was gated on requires_human_review, which
+        # meant high-confidence PROBABLE_MATCH cases (requires_human_review
+        # == False, since they're not "escalated") never overwrote the
+        # generic pre-triage orphan placeholder entry -- so the human
+        # reviewer would see "recommendation: None, confidence: 1.0,
+        # reason: 'Orphan bank credit with no linked payment'" instead of
+        # the LLM's actual recommendation and confidence. Fixed by always
+        # updating the queue entry here, regardless of routing bucket.
+        review_queue.add_case(
+            case_id=classified["bank_txn_id"],
+            case_type="LLM_TRIAGE",
+            exception_type="ORPHAN_BANK_CREDIT",
+            recommendation=classified["classification"]["recommendation"],
+            confidence=classified["classification"]["confidence"],
+            reason=(
+                classified.get("reason_for_review")
+                or classified["classification"].get("recommended_action")
+                or "LLM triage recommendation pending human review"
+            ),
+        )
     
     return {
         "payment_classifications": payment_classifications,
@@ -512,12 +526,14 @@ def generate_report(governance_results):
     # Get audit statistics
     audit_stats = audit_trail.summarize_statistics()
     
-    total_cases = len(payment_class) + len(orphan_class)
+    total_payments = len(payment_class)
+    total_orphans = len(orphan_class)
     resolved_count = outcomes.get(GovernanceState.RESOLVED_DETERMINISTIC.value, 0)
     
     report = {
         "summary": {
-            "total_cases_processed": total_cases,
+            "total_payments_processed": total_payments,
+            "total_orphans_processed": total_orphans,
             "deterministically_resolved": resolved_count,
             "cases_requiring_human_review": review_queue.summary()["pending_decisions"],
             "total_in_review_queue": review_queue.summary()["total_in_queue"],
@@ -564,7 +580,8 @@ if __name__ == "__main__":
     print("\n" + "=" * 60)
     print("GOVERNANCE & REPORTING SUMMARY")
     print("=" * 60)
-    print(f"\nTotal Cases Processed: {report['summary']['total_cases_processed']}")
+    print(f"\nTotal Payments Processed: {report['summary']['total_payments_processed']}")
+    print(f"Total Orphans Processed: {report['summary']['total_orphans_processed']}")
     print(f"Deterministically Resolved: {report['summary']['deterministically_resolved']}")
     print(f"Requiring Human Review: {report['summary']['cases_requiring_human_review']}")
     print(f"In Review Queue: {report['summary']['total_in_review_queue']}")

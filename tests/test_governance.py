@@ -2,28 +2,6 @@
 tests/test_governance.py
 
 Tests for the Governance & Reporting layer (Day 5).
-
-Verifies:
-1. Deterministic cases are classified as RESOLVED_DETERMINISTIC
-2. LLM recommendations remain HUMAN_REVIEW_REQUIRED until approved
-3. Low-confidence cases enter human-review queue
-4. NO_PLAUSIBLE_MATCH cases enter queue
-5. Human approval changes governance state correctly
-6. Human rejection changes governance state correctly
-7. Human decisions generate audit events
-8. Audit trail preserves historical events (append-only)
-9. Audit entries contain timestamps
-10. Audit entries contain rule/model info where applicable
-11. Audit entries contain confidence scores
-12. LLM recommendations cannot directly become financial approval
-13. Audit trail does not contain API keys
-14. Day 3 tests still pass
-15. Day 4 tests still pass
-
-Run standalone:
-    python tests/test_governance.py
-Or with pytest:
-    pytest tests/test_governance.py -v
 """
 
 import sys
@@ -633,7 +611,13 @@ def test_17_governance_report_contains_required_metrics():
     
     # Report should contain required fields
     summary = report["summary"]
-    assert "total_cases_processed" in summary
+    assert "total_payments_processed" in summary
+    assert "total_orphans_processed" in summary
+    assert summary["total_payments_processed"] == 3, (
+        "3 payments were supplied -- payments and orphans must be counted "
+        "separately, not combined into one misleading total"
+    )
+    assert summary["total_orphans_processed"] == 1
     assert "deterministically_resolved" in summary
     assert "cases_requiring_human_review" in summary
     assert "audit_events_generated" in summary
@@ -790,6 +774,51 @@ def test_20_existing_day3_reconciliation_unchanged():
     print("[PASS] Test 20 passed: Day 3 reconciliation unchanged")
 
 
+def test_21_high_confidence_llm_recommendation_visible_in_review_queue():
+    """REGRESSION TEST: A PROBABLE_MATCH at >=0.80 confidence (requires_human_review
+    == False, routed to the 'standard' pending-review bucket, not 'escalated')
+    must still overwrite the generic pre-triage orphan placeholder in the
+    review queue with the LLM's actual recommendation, confidence, and
+    reasoning. Previously, HumanReviewQueue.add_case() for the triage
+    classification was only called when requires_human_review was True,
+    which meant this exact case -- the highest-confidence, most-actionable
+    outcome Day 4 produces -- never overwrote the placeholder entry
+    (recommendation: None, confidence: 1.0, generic reason) added earlier
+    by classify_orphan_bank_transaction(). A human reviewer opening the
+    queue would see no trace of the LLM's finding at all."""
+    setup_test_audit_trail()
+
+    orphan = make_orphan(bank_txn_id="bnk_scenario_004")
+    triage = make_triage_result(
+        bank_txn_id="bnk_scenario_004",
+        recommendation="PROBABLE_MATCH",
+        confidence=0.85,  # real value from an actual Day 4 run
+        ranked_candidates=[{"payment_id": "pay_420010", "rank": 1}],
+    )
+    results = make_reconciliation_results(orphan_transactions=[orphan])
+
+    gov_results = run_governance(results, triage_results=[triage])
+
+    pending = gov_results["review_queue"].get_pending_cases()
+    matching = [c for c in pending if c["case_id"] == "bnk_scenario_004"]
+    assert len(matching) == 1, "Case should appear exactly once in the queue"
+
+    queue_entry = matching[0]
+    assert queue_entry["recommendation"] == "PROBABLE_MATCH", (
+        f"Queue entry shows recommendation={queue_entry['recommendation']!r} -- "
+        f"the LLM's actual finding was silently replaced by the generic orphan placeholder"
+    )
+    assert queue_entry["confidence"] == 0.85, (
+        f"Queue entry shows confidence={queue_entry['confidence']!r}, expected the LLM's "
+        f"real confidence (0.85), not the generic orphan placeholder's 1.0"
+    )
+    assert queue_entry["reason"] != "Orphan bank credit with no linked payment", (
+        "Queue entry still shows the generic pre-triage placeholder reason, not the LLM's actual finding"
+    )
+
+    print("[PASS] Test 21 passed: High-confidence LLM recommendation visible in review queue")
+
+
 if __name__ == "__main__":
     tests = [
         test_1_deterministic_case_resolved,
@@ -812,6 +841,7 @@ if __name__ == "__main__":
         test_18_no_payment_data_modified_by_governance,
         test_19_integration_full_workflow,
         test_20_existing_day3_reconciliation_unchanged,
+        test_21_high_confidence_llm_recommendation_visible_in_review_queue,
     ]
     
     print("Running Governance Layer Tests")
