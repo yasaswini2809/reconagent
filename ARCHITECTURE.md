@@ -137,7 +137,7 @@ Python-computed values downstream) and never for a final decision.
   it. Checked against the real dataset: none of the 6 real
   duplicate-settlement cases actually hit this — the bug never affected
   real submission data, only the deliberately adversarial test case that
-  found it.
+  found it. 
 
 ## Known limitations (stated plainly)
 
